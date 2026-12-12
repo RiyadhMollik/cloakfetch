@@ -16,7 +16,7 @@ const actions = defineActions({
 const post = (body: unknown, headers: Record<string, string> = {}) =>
   new Request("http://localhost/api/cloak", {
     method: "POST",
-    headers: { "content-type": "application/json", ...headers },
+    headers: { "content-type": "application/json", "x-cloak": "1", ...headers },
     body: typeof body === "string" ? body : JSON.stringify(body),
   });
 
@@ -91,7 +91,7 @@ describe("Express / Node middleware + client", () => {
   it("handles a pre-parsed express.json() body", async () => {
     const handler = cloakMiddleware({ actions });
     const res = { statusCode: 0, headers: {} as any, out: "", setHeader: vi.fn(), end(c: string) { this.out = c; } };
-    await handler({ method: "POST", headers: {}, body: { action: "add", args: { a: 1, b: 1 } }, [Symbol.asyncIterator]: async function* () {} } as any, res);
+    await handler({ method: "POST", headers: { "x-cloak": "1" }, body: { action: "add", args: { a: 1, b: 1 } }, [Symbol.asyncIterator]: async function* () {} } as any, res);
     expect(JSON.parse(res.out)).toEqual({ ok: true, data: 2 });
   });
 });

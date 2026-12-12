@@ -10,7 +10,7 @@ const actions = defineActions({
 });
 
 describe("obfuscate codec", () => {
-  const codec = obfuscate("my-app-key");
+  const codec = obfuscate("my-app-key") as { encode(s: string): string; decode(s: string): string };
 
   it("round-trips unicode", () => {
     const s = JSON.stringify({ action: "echo", args: { msg: "হ্যালো 👋" } });
@@ -27,7 +27,7 @@ describe("obfuscate codec", () => {
 
   it("wrong key does not decode", () => {
     const e = codec.encode('{"action":"x"}');
-    expect(() => JSON.parse(obfuscate("other").decode(e))).toThrow();
+    expect(() => JSON.parse((obfuscate("other") as any).decode(e))).toThrow();
   });
 });
 
@@ -61,7 +61,7 @@ describe("encoded transport end to end", () => {
   });
 
   it("server rejects un-encoded JSON when a codec is set", async () => {
-    const res = await fetch(url, { method: "POST", body: '{"action":"echo"}' });
+    const res = await fetch(url, { method: "POST", headers: { "x-cloak": "1" }, body: '{"action":"echo"}' });
     expect(res.status).toBe(400);
   });
 });
@@ -70,12 +70,12 @@ describe("rate limiting", () => {
   const req = (ip: string) =>
     new Request("http://localhost/", {
       method: "POST",
-      headers: { "x-forwarded-for": ip },
+      headers: { "x-forwarded-for": ip, "x-cloak": "1" },
       body: JSON.stringify({ action: "echo", args: { msg: "x" } }),
     });
 
   it("returns 429 with retry-after after the limit, per IP", async () => {
-    const { POST } = createCloakRoute({ actions, rateLimit: { max: 2, windowMs: 60_000 } });
+    const { POST } = createCloakRoute({ actions, rateLimit: { max: 2, windowMs: 60_000, trustProxy: true } });
     expect((await POST(req("1.1.1.1"))).status).toBe(200);
     expect((await POST(req("1.1.1.1"))).status).toBe(200);
     const blocked = await POST(req("1.1.1.1"));
@@ -85,7 +85,7 @@ describe("rate limiting", () => {
   });
 
   it("resets after the window", async () => {
-    const { POST } = createCloakRoute({ actions, rateLimit: { max: 1, windowMs: 30 } });
+    const { POST } = createCloakRoute({ actions, rateLimit: { max: 1, windowMs: 30, trustProxy: true } });
     expect((await POST(req("3.3.3.3"))).status).toBe(200);
     expect((await POST(req("3.3.3.3"))).status).toBe(429);
     await new Promise((r) => setTimeout(r, 40));
