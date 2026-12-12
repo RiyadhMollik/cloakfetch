@@ -12,7 +12,7 @@ export interface UseSecureQueryOptions {
   /** Skip the request while false. Default true. */
   enabled?: boolean;
   /** Client from createCloakClient. Defaults to the untyped /api/cloak client. */
-  client?: (action: string, args?: any, init?: { signal?: AbortSignal }) => Promise<any>;
+  client?: (action: any, args?: any, init?: { signal?: AbortSignal }) => Promise<any>;
 }
 
 /** Run an action on mount and whenever `action` or `args` change. */

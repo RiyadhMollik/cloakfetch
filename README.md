@@ -103,3 +103,12 @@ Limits each client IP (from `x-forwarded-for`, `x-real-ip` or the socket) and re
 | `rateLimit` | none | `{ max, windowMs?, key? }` |
 
 Status: early development (v0.0.x).
+
+## Examples
+
+- [`examples/nextjs`](examples/nextjs): Next.js App Router
+- [`examples/react-express`](examples/react-express): Vite React + Express
+
+## License
+
+MIT
