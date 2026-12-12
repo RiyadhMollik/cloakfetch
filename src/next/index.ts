@@ -1,7 +1,10 @@
-import { runCloak } from "../core/handler";
+import { createRunner } from "../core/handler";
 import type { CloakActions, CloakServerOptions } from "../core/types";
 
 export { defineActions } from "../core/types";
+export { obfuscate } from "../core/codec";
+export type { CloakCodec } from "../core/codec";
+export type { RateLimitOptions } from "../core/ratelimit";
 export type { CloakAction, CloakActions, CloakContext, CloakServerOptions } from "../core/types";
 
 /**
@@ -13,12 +16,13 @@ export type { CloakAction, CloakActions, CloakContext, CloakServerOptions } from
  * ```
  */
 export function createCloakRoute<T extends CloakActions>(opts: CloakServerOptions<T>) {
+  const run = createRunner(opts);
   async function POST(req: Request): Promise<Response> {
     const raw = await req.text();
-    const { status, body } = await runCloak(opts, req.method, req.headers, raw);
-    return new Response(JSON.stringify(body), {
-      status,
-      headers: { "content-type": "application/json", "cache-control": "no-store" },
+    const r = await run(req.method, req.headers, raw);
+    return new Response(r.body, {
+      status: r.status,
+      headers: { "content-type": r.contentType, "cache-control": "no-store", ...r.headers },
     });
   }
   return { POST };

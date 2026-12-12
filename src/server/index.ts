@@ -1,7 +1,10 @@
-import { maxBody, runCloak } from "../core/handler";
+import { createRunner, maxBody } from "../core/handler";
 import type { CloakActions, CloakServerOptions } from "../core/types";
 
 export { defineActions } from "../core/types";
+export { obfuscate } from "../core/codec";
+export type { CloakCodec } from "../core/codec";
+export type { RateLimitOptions } from "../core/ratelimit";
 export type { CloakAction, CloakActions, CloakContext, CloakServerOptions } from "../core/types";
 
 /** Minimal Node request/response shapes, so Express types are not required. */
@@ -9,6 +12,7 @@ interface NodeReq extends AsyncIterable<any> {
   method?: string;
   headers: Record<string, string | string[] | undefined>;
   body?: unknown;
+  socket?: { remoteAddress?: string };
 }
 interface NodeRes {
   statusCode: number;
@@ -51,12 +55,14 @@ async function readBody(req: NodeReq, limit: number): Promise<string> {
  * ```
  */
 export function cloakMiddleware<T extends CloakActions>(opts: CloakServerOptions<T>) {
+  const run = createRunner(opts);
   return async function cloakHandler(req: NodeReq, res: NodeRes): Promise<void> {
     const raw = await readBody(req, maxBody(opts));
-    const { status, body } = await runCloak(opts, req.method ?? "GET", toHeaders(req.headers), raw);
-    res.statusCode = status;
-    res.setHeader("content-type", "application/json");
+    const r = await run(req.method ?? "GET", toHeaders(req.headers), raw, req.socket?.remoteAddress);
+    res.statusCode = r.status;
+    res.setHeader("content-type", r.contentType);
     res.setHeader("cache-control", "no-store");
-    res.end(JSON.stringify(body));
+    for (const [k, v] of Object.entries(r.headers ?? {})) res.setHeader(k, v);
+    res.end(r.body);
   };
 }

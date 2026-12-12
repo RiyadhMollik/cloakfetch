@@ -68,6 +68,28 @@ const { data, loading, error } = useSecureQuery("weather.today", { city: "Dhaka"
 
 The Network tab shows one `POST /api/cloak` with `{"action":"weather.today","args":{"city":"Dhaka"}}`. No third-party URL, no key.
 
+## Optional: obfuscate payloads
+
+By default the Network tab shows the action name and args, for example `{"action":"weather.today",...}`. Pass the same codec to both sides to turn every request and response into random-looking text that changes on every call:
+
+```ts
+import { obfuscate } from "cloakfetch/client"; // also exported from /next and /server
+const codec = obfuscate(process.env.NEXT_PUBLIC_CLOAK_KEY!);
+
+createCloakRoute({ actions, codec });     // server
+createCloakClient({ codec });             // browser
+```
+
+> This is a **deterrent, not encryption**. The key is in your JS bundle, so a determined person can decode it. It stops casual copy-paste from DevTools. Real secrets must stay inside actions on the server.
+
+## Optional: rate limiting
+
+```ts
+createCloakRoute({ actions, rateLimit: { max: 60, windowMs: 60_000 } });
+```
+
+Limits each client IP (from `x-forwarded-for`, `x-real-ip` or the socket) and returns `429` with `Retry-After`. Pass `key: ({ headers, ip }) => ...` to limit by user instead. It counts in memory per server instance, so on serverless hosts treat it as a basic guard and use your platform's limiter for strict limits.
+
 ## Server options
 
 | Option | Default | |
@@ -77,5 +99,7 @@ The Network tab shows one `POST /api/cloak` with `{"action":"weather.today","arg
 | `maxBodyBytes` | 100 KB | Reject larger bodies with 413 |
 | `exposeErrors` | `false` | Send thrown error messages to the client |
 | `onError` | `console.error` | Log failures |
+| `codec` | none | Encode bodies, see `obfuscate` |
+| `rateLimit` | none | `{ max, windowMs?, key? }` |
 
 Status: early development (v0.0.x).

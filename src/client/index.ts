@@ -1,5 +1,8 @@
+import type { CloakCodec } from "../core/codec";
 import type { ActionArgs, ActionResult, CloakActions, CloakResponse } from "../core/types";
 
+export { obfuscate } from "../core/codec";
+export type { CloakCodec } from "../core/codec";
 export type { ActionArgs, ActionResult, CloakActions, CloakRequest, CloakResponse } from "../core/types";
 
 export class CloakError extends Error {
@@ -16,6 +19,8 @@ export interface CloakClientOptions {
   headers?: Record<string, string> | (() => Record<string, string>);
   /** fetch implementation. Defaults to global fetch. */
   fetch?: typeof fetch;
+  /** Encode request and response bodies. Must match the server's codec. */
+  codec?: CloakCodec;
 }
 
 export interface CloakClient<T extends CloakActions> {
@@ -39,16 +44,18 @@ export function createCloakClient<T extends CloakActions = CloakActions>(
   return (async (action: string, args?: unknown, init?: { signal?: AbortSignal }) => {
     const f = opts.fetch ?? fetch;
     const extra = typeof opts.headers === "function" ? opts.headers() : opts.headers;
+    const plain = JSON.stringify({ action, args });
     const res = await f(endpoint, {
       method: "POST",
-      headers: { "content-type": "application/json", ...extra },
-      body: JSON.stringify({ action, args }),
+      headers: { "content-type": opts.codec ? "text/plain" : "application/json", ...extra },
+      body: opts.codec ? opts.codec.encode(plain) : plain,
       credentials: "same-origin",
       signal: init?.signal,
     });
     let json: CloakResponse;
     try {
-      json = await res.json();
+      const text = await res.text();
+      json = JSON.parse(opts.codec ? opts.codec.decode(text) : text);
     } catch {
       throw new CloakError(`Bad response (${res.status})`, res.status);
     }

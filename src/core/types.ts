@@ -9,10 +9,15 @@ export type CloakResponse<T = unknown> =
   | { ok: true; data: T }
   | { ok: false; error: string };
 
+import type { CloakCodec } from "./codec";
+import type { RateLimitOptions } from "./ratelimit";
+
 /** Per-request context passed to every action. */
 export interface CloakContext {
   /** Incoming request headers (lower-cased names). */
   headers: Headers;
+  /** Client IP when the adapter knows it. */
+  ip?: string;
 }
 
 /** A server-side action: receives the client's args, calls the real API, returns data. */
@@ -34,6 +39,10 @@ export interface CloakServerOptions<T extends CloakActions = CloakActions> {
   onError?: (error: unknown, action: string) => void;
   /** Send the thrown error's message to the client. Default false (sends a generic message). */
   exposeErrors?: boolean;
+  /** Encode request and response bodies. Must match the client's codec. */
+  codec?: CloakCodec;
+  /** Basic in-memory rate limit. */
+  rateLimit?: RateLimitOptions;
 }
 
 /** Helper that infers action types for the typed client. */
