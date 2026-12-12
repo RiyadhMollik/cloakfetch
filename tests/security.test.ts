@@ -55,6 +55,18 @@ describe("CSRF", () => {
     expect((await POST(req({ action: "echo", args: { x: 1 } }, { origin: "https://evil.test", host: "app.test" }))).status).toBe(403);
     expect((await POST(req({ action: "echo", args: { x: 1 } }, { origin: "https://app.test", host: "app.test" }))).status).toBe(200);
   });
+  it("accepts a same-origin browser request behind a proxy that rewrites Host", async () => {
+    const h = { origin: "http://localhost:5173", host: "localhost:3001" };
+    const body = { action: "echo", args: { x: 1 } };
+    expect((await POST(req(body, { ...h, "sec-fetch-site": "same-origin" }))).status).toBe(200);
+    expect((await POST(req(body, { ...h, "sec-fetch-site": "same-site" }))).status).toBe(403);
+    expect((await POST(req(body, h))).status).toBe(403);
+  });
+  it("keeps allowedOrigins strict even with Sec-Fetch-Site same-origin", async () => {
+    const strict = createCloakRoute({ actions, allowedOrigins: ["https://app.test"] });
+    const r = req({ action: "echo", args: { x: 1 } }, { origin: "https://evil.test", "sec-fetch-site": "same-origin" });
+    expect((await strict.POST(r)).status).toBe(403);
+  });
   it("rejects Sec-Fetch-Site cross-site without Origin", async () => {
     expect((await POST(req({ action: "echo", args: { x: 1 } }, { "sec-fetch-site": "cross-site" }))).status).toBe(403);
   });
