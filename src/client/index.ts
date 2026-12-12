@@ -1,6 +1,6 @@
 import type { ActionArgs, ActionResult, CloakActions, CloakResponse } from "../core/types";
 
-export type { CloakRequest, CloakResponse } from "../core/types";
+export type { ActionArgs, ActionResult, CloakActions, CloakRequest, CloakResponse } from "../core/types";
 
 export class CloakError extends Error {
   constructor(message: string, public status: number) {
