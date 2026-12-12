@@ -63,7 +63,11 @@ export function createRunner<T extends CloakActions>(opts: CloakServerOptions<T>
     }
     const origin = headers.get("origin");
     if (origin) {
-      const ok = opts.allowedOrigins ? opts.allowedOrigins.includes(origin) : sameHost(origin, headers);
+      // Sec-Fetch-Site is set by the browser and cannot be forged by page scripts, so "same-origin"
+      // stays reliable when a dev server or reverse proxy rewrites Host.
+      const ok = opts.allowedOrigins
+        ? opts.allowedOrigins.includes(origin)
+        : headers.get("sec-fetch-site") === "same-origin" || sameHost(origin, headers);
       if (!ok) return fail(403, "Origin not allowed");
     } else if (headers.get("sec-fetch-site") === "cross-site") {
       return fail(403, "Origin not allowed");
