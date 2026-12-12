@@ -5,6 +5,7 @@ export default defineConfig({
     "client/index": "src/client/index.ts",
     "next/index": "src/next/index.ts",
     "server/index": "src/server/index.ts",
+    "react/index": "src/react/index.ts",
   },
   format: ["esm", "cjs"],
   dts: true,

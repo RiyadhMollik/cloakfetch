@@ -2,14 +2,80 @@
 
 Keep your real API endpoints, secret keys and raw responses out of the browser's Network tab in **React** and **Next.js** apps.
 
-> **Honest limit:** no library can stop a browser from showing its own requests in DevTools. cloakfetch makes those requests *useless to look at*: the browser only talks to your own server with an action name, and your server calls the real APIs.
+> **Honest limit:** no library can stop a browser from showing its own requests in DevTools. cloakfetch makes those requests *useless to look at*: the browser only sends an action name to your own server, and your server calls the real APIs with the secret keys.
 
 ## Entry points
 
 | Import | Use it in |
 | --- | --- |
-| `cloakfetch/client` | Any React app (`secureFetch`, `useSecureQuery`) |
 | `cloakfetch/next` | Next.js App Router route handler |
 | `cloakfetch/server` | Express / Node server for plain React (Vite, CRA) |
+| `cloakfetch/client` | Any browser code (`createCloakClient`, `secureFetch`) |
+| `cloakfetch/react` | React hook `useSecureQuery` |
 
-Status: early scaffold, under development.
+## 1. Define actions (server only)
+
+```ts
+// actions.ts — never imported by client code
+import { defineActions } from "cloakfetch/next"; // or "cloakfetch/server"
+
+export const actions = defineActions({
+  "weather.today": async ({ city }: { city: string }) => {
+    const r = await fetch(`https://api.weather.example/v1?q=${city}&key=${process.env.WEATHER_KEY}`);
+    const json = await r.json();
+    return { temp: json.main.temp }; // return only what the UI needs
+  },
+});
+```
+
+## 2a. Next.js
+
+```ts
+// app/api/cloak/route.ts
+import { createCloakRoute } from "cloakfetch/next";
+import { actions } from "@/actions";
+
+export const { POST } = createCloakRoute({ actions, allowedOrigins: ["https://your-site.com"] });
+```
+
+## 2b. Plain React + Express
+
+```ts
+import express from "express";
+import { cloakMiddleware } from "cloakfetch/server";
+import { actions } from "./actions";
+
+const app = express();
+app.post("/api/cloak", cloakMiddleware({ actions }));
+app.listen(3001);
+```
+
+## 3. Call from the browser
+
+```ts
+import { createCloakClient } from "cloakfetch/client";
+import type { actions } from "./actions"; // type-only import, no server code is bundled
+
+export const secureFetch = createCloakClient<typeof actions>();
+const { temp } = await secureFetch("weather.today", { city: "Dhaka" });
+```
+
+```tsx
+import { useSecureQuery } from "cloakfetch/react";
+
+const { data, loading, error } = useSecureQuery("weather.today", { city: "Dhaka" });
+```
+
+The Network tab shows one `POST /api/cloak` with `{"action":"weather.today","args":{"city":"Dhaka"}}`. No third-party URL, no key.
+
+## Server options
+
+| Option | Default | |
+| --- | --- | --- |
+| `actions` | required | Map of action name to async function |
+| `allowedOrigins` | none | Reject other `Origin` headers with 403 |
+| `maxBodyBytes` | 100 KB | Reject larger bodies with 413 |
+| `exposeErrors` | `false` | Send thrown error messages to the client |
+| `onError` | `console.error` | Log failures |
+
+Status: early development (v0.0.x).
