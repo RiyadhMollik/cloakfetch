@@ -112,3 +112,7 @@ Status: early development (v0.0.x).
 ## License
 
 MIT
+
+## Releasing
+
+Bump `version` in `package.json`, commit, then push a matching tag (`git tag v0.1.1 && git push origin v0.1.1`). The **Publish to npm** workflow runs tests, builds and publishes with provenance using the `NPM_TOKEN` repo secret. It can also be started by hand from the Actions tab.
