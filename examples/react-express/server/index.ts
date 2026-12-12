@@ -1,5 +1,5 @@
 import express from "express";
-import { cloakMiddleware, obfuscate } from "cloakfetch/server";
+import { cloakMiddleware, secureCodec } from "cloakfetch/server";
 import { actions } from "./actions";
 
 const app = express();
@@ -7,7 +7,7 @@ app.post(
   "/api/cloak",
   cloakMiddleware({
     actions,
-    codec: obfuscate(process.env.CLOAK_KEY || "change-this-string"),
+    codec: secureCodec(process.env.CLOAK_KEY || "change-this-string"),
     rateLimit: { max: 60 },
   }),
 );
