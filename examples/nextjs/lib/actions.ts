@@ -2,7 +2,7 @@ import "server-only";
 import { defineActions } from "cloakfetch/next";
 
 // The real upstream URL and key live only here, on the server.
-const UPSTREAM = "https://jsonplaceholder.typicode.com";
+const UPSTREAM = process.env.UPSTREAM_URL ?? "https://jsonplaceholder.typicode.com";
 
 export const actions = defineActions({
   "posts.list": async ({ limit = 5 }: { limit?: number }) => {

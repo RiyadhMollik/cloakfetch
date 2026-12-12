@@ -1,6 +1,6 @@
 {
   "name": "cloakfetch",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Keep real API endpoints, keys and payloads out of the browser Network tab in React and Next.js apps.",
   "license": "MIT",
   "type": "module",

@@ -1,26 +1,19 @@
-"use client";
+import { cloak } from "@/lib/cloak";
+import Posts from "./posts";
 
-import { useState } from "react";
-import { useSecureQuery } from "cloakfetch/react";
-import { secureFetch } from "@/lib/client";
+export const dynamic = "force-dynamic";
 
-export default function Home() {
-  const [limit, setLimit] = useState(5);
-  const { data, loading, error, refetch } = useSecureQuery<{ id: number; title: string }[]>(
-    "posts.list",
-    { limit },
-    { client: secureFetch },
-  );
-
+// Server Component: the API is called on the server and the result is part of the HTML.
+export default async function Home() {
+  const posts = await cloak.call("posts.list", { limit: 5 });
   return (
     <main>
       <h1>cloakfetch + Next.js</h1>
-      <p>Open DevTools → Network. You will only see <code>POST /api/cloak</code> with scrambled text.</p>
-      <button onClick={() => setLimit((l) => l + 1)}>Load more</button>{" "}
-      <button onClick={refetch}>Refresh</button>
-      {loading && <p>Loading…</p>}
-      {error && <p style={{ color: "crimson" }}>{error.message}</p>}
-      <ul>{data?.map((p) => <li key={p.id}>{p.title}</li>)}</ul>
+      <p>
+        Open DevTools → Network and reload. The posts below arrive inside the HTML, so there is no API request.
+        &quot;Load more&quot; uses a Server Action, so it is a POST to this page, not an /api URL.
+      </p>
+      <Posts initial={posts} />
     </main>
   );
 }

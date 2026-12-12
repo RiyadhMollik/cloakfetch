@@ -1,6 +1,6 @@
 import { defineActions } from "cloakfetch/server";
 
-const UPSTREAM = "https://jsonplaceholder.typicode.com";
+const UPSTREAM = process.env.UPSTREAM_URL ?? "https://jsonplaceholder.typicode.com";
 
 export const actions = defineActions({
   "users.list": async () => {

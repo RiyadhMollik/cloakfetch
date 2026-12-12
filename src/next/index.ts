@@ -27,3 +27,6 @@ export function createCloakRoute<T extends CloakActions>(opts: CloakServerOption
   }
   return { POST };
 }
+
+export { createCloakServer, createCloakActionHandler } from "./server";
+export type { CloakServer, CloakActionHandler, CloakActionOptions } from "./server";

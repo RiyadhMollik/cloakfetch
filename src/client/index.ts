@@ -66,3 +66,32 @@ export function createCloakClient<T extends CloakActions = CloakActions>(
 
 /** Untyped default client pointing at /api/cloak. */
 export const secureFetch = createCloakClient();
+
+/**
+ * Typed client that calls a Next.js Server Action instead of /api/cloak.
+ * The Network tab shows a POST to the current page URL only, with no API path.
+ *
+ * ```ts
+ * "use client";
+ * import { cloakAction } from "@/app/cloak-action";
+ * const secureAction = createCloakActionClient<typeof actions>(cloakAction);
+ * const posts = await secureAction("posts.list", { limit: 5 });
+ * ```
+ */
+export function createCloakActionClient<T extends CloakActions = CloakActions>(
+  serverAction: (payload: any) => Promise<unknown>,
+  opts: { codec?: CloakCodec } = {},
+): CloakClient<T> {
+  return (async (action: string, args?: unknown) => {
+    const req = { action, args };
+    const raw = await serverAction(opts.codec ? opts.codec.encode(JSON.stringify(req)) : req);
+    let res: CloakResponse;
+    try {
+      res = (opts.codec ? JSON.parse(opts.codec.decode(String(raw))) : raw) as CloakResponse;
+    } catch {
+      throw new CloakError("Bad response", 0);
+    }
+    if (!res || !res.ok) throw new CloakError(res?.ok === false ? res.error : "Bad response", 0);
+    return res.data;
+  }) as CloakClient<T>;
+}

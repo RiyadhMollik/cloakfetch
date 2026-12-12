@@ -8,7 +8,7 @@ Keep your real API endpoints, secret keys and raw responses out of the browser's
 
 | Import | Use it in |
 | --- | --- |
-| `cloakfetch/next` | Next.js App Router route handler |
+| `cloakfetch/next` | Next.js: route handler, Server Component and Server Action helpers |
 | `cloakfetch/server` | Express / Node server for plain React (Vite, CRA) |
 | `cloakfetch/client` | Any browser code (`createCloakClient`, `secureFetch`) |
 | `cloakfetch/react` | React hook `useSecureQuery` |
@@ -67,6 +67,48 @@ const { data, loading, error } = useSecureQuery("weather.today", { city: "Dhaka"
 ```
 
 The Network tab shows one `POST /api/cloak` with `{"action":"weather.today","args":{"city":"Dhaka"}}`. No third-party URL, no key.
+
+## Next.js: no API request in the Network tab at all
+
+For data shown when the page loads, skip the browser request entirely. Call actions from a **Server Component**, so the data arrives inside the HTML:
+
+```ts
+// lib/cloak.ts
+import "server-only";
+import { createCloakServer } from "cloakfetch/next";
+import { actions } from "./actions";
+export const cloak = createCloakServer(actions);
+
+// app/page.tsx (Server Component)
+const posts = await cloak.call("posts.list", { limit: 5 });
+```
+
+For buttons and forms, use a **Server Action** instead of `/api/cloak`. The Network tab shows only a `POST` to the current page URL with an opaque body, and no API path.
+
+```ts
+// app/cloak-action.ts
+"use server";
+import { headers } from "next/headers";
+import { createCloakActionHandler } from "cloakfetch/next";
+import { actions } from "@/lib/actions";
+
+const handle = createCloakActionHandler({ actions /*, codec, rateLimit */ });
+export async function cloakAction(payload: unknown) {
+  return handle(payload, await headers());
+}
+```
+
+```tsx
+// any client component
+import { createCloakActionClient } from "cloakfetch/client";
+import { cloakAction } from "@/app/cloak-action";
+import type { actions } from "@/lib/actions";
+
+const secureAction = createCloakActionClient<typeof actions>(cloakAction /*, { codec } */);
+const more = await secureAction("posts.list", { limit: 10 });
+```
+
+Plain React apps (Vite, CRA) have no server rendering, so the browser must make a request. Use `/api/cloak` there.
 
 ## Optional: obfuscate payloads
 
