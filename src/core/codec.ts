@@ -3,8 +3,8 @@
  * The same codec must be passed to the client and the server.
  */
 export interface CloakCodec {
-  encode(plain: string): string;
-  decode(encoded: string): string;
+  encode(plain: string): string | Promise<string>;
+  decode(encoded: string): string | Promise<string>;
 }
 
 const enc = new TextEncoder();
@@ -54,6 +54,9 @@ function randomNonce(): Uint8Array {
  * IMPORTANT: this is a deterrent, not security. The key ships to the browser, so anyone
  * determined can decode it. Never rely on it to protect secrets; keep those in actions.
  */
+/**
+ * @deprecated Not cryptography (FNV + xorshift, no integrity, replayable). Use `secureCodec`.
+ */
 export function obfuscate(key: string): CloakCodec {
   if (!key) throw new Error("obfuscate(key): key must be a non-empty string");
   const k = enc.encode(key);
@@ -76,6 +79,53 @@ export function obfuscate(key: string): CloakCodec {
       const out = new Uint8Array(body.length);
       for (let i = 0; i < body.length; i++) out[i] = body[i] ^ ks[i];
       return dec.decode(out);
+    },
+  };
+}
+
+export interface SecureCodecOptions {
+  /** Reject payloads older than this (replay window). Default 5 minutes. */
+  maxAgeMs?: number;
+}
+
+/**
+ * AES-256-GCM codec (WebCrypto). Authenticated, so tampered payloads are rejected, and each
+ * payload carries a timestamp so old captures stop working after `maxAgeMs`.
+ *
+ * Still a deterrent: if the secret ships in your client bundle, anyone can read it.
+ * It stops edits and casual replay, not a determined reader of your JS.
+ */
+export function secureCodec(secret: string, options: SecureCodecOptions = {}): CloakCodec {
+  if (!secret) throw new Error("secureCodec(secret): secret must be a non-empty string");
+  const maxAge = options.maxAgeMs ?? 5 * 60_000;
+  let keyP: Promise<CryptoKey> | undefined;
+  const getKey = () =>
+    (keyP ??= globalThis.crypto.subtle
+      .digest("SHA-256", enc.encode(secret))
+      .then((h) => globalThis.crypto.subtle.importKey("raw", h, "AES-GCM", false, ["encrypt", "decrypt"])));
+  return {
+    async encode(plain) {
+      const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
+      const data = enc.encode(JSON.stringify({ t: Date.now(), d: plain }));
+      const ct = new Uint8Array(await globalThis.crypto.subtle.encrypt({ name: "AES-GCM", iv }, await getKey(), data));
+      const out = new Uint8Array(12 + ct.length);
+      out.set(iv);
+      out.set(ct, 12);
+      return toB64Url(out);
+    },
+    async decode(encoded) {
+      const bytes = fromB64Url(encoded.trim());
+      if (bytes.length < 29) throw new Error("Payload too short");
+      const pt = await globalThis.crypto.subtle.decrypt(
+        { name: "AES-GCM", iv: bytes.slice(0, 12) },
+        await getKey(),
+        bytes.slice(12),
+      );
+      const { t, d } = JSON.parse(dec.decode(pt));
+      if (typeof t !== "number" || typeof d !== "string" || Math.abs(Date.now() - t) > maxAge) {
+        throw new Error("Payload expired");
+      }
+      return d;
     },
   };
 }

@@ -110,41 +110,72 @@ const more = await secureAction("posts.list", { limit: 10 });
 
 Plain React apps (Vite, CRA) have no server rendering, so the browser must make a request. Use `/api/cloak` there.
 
-## Optional: obfuscate payloads
+## Security defaults (v0.3)
 
-By default the Network tab shows the action name and args, for example `{"action":"weather.today",...}`. Pass the same codec to both sides to turn every request and response into random-looking text that changes on every call:
+- **CSRF:** every call must carry `x-cloak: 1` (the bundled client adds it). Browsers cannot send a custom header cross-site without a CORS preflight, which your server never approves. If an `Origin` is present it must match the request `Host`, or be listed in `allowedOrigins`. Requests flagged `Sec-Fetch-Site: cross-site` are rejected. Opt out of the header with `requireCustomHeader: false`.
+- **Rate limit keys:** the socket IP, never a client-supplied header. Behind a proxy that sets `x-forwarded-for` itself (Vercel, Cloudflare, nginx), pass `rateLimit: { max, trustProxy: true }`, which uses the rightmost entry. Next.js route handlers have no socket IP, so without `trustProxy` all clients share one bucket. Tracked keys are capped (`maxKeys`, default 10,000).
+- **Body size:** checked by `content-length` and while streaming, in bytes. Oversized bodies get `413` without buffering the rest. The Server Action handler checks size too.
+- **Responses:** `x-content-type-options: nosniff` and `cache-control: no-store`.
+
+## Validate input and authorize
+
+An action can be a function, or an object with a validator and an auth check:
 
 ```ts
-import { obfuscate } from "cloakfetch/client"; // also exported from /next and /server
-const codec = obfuscate(process.env.NEXT_PUBLIC_CLOAK_KEY!);
+import { z } from "zod";
+export const actions = defineActions({
+  "posts.list": {
+    input: z.object({ limit: z.number().int().max(50) }), // any object with parse()
+    handler: async ({ limit }) => fetchPosts(limit),
+  },
+  "admin.users": {
+    authorize: (ctx) => isAdmin(ctx.headers.get("cookie")), // false -> 403
+    handler: async () => listUsers(),
+  },
+});
+
+createCloakRoute({ actions, authorize: ({ headers }) => hasSession(headers) }); // runs before every action
+```
+
+Bad input returns `400 Invalid input`. A failed check returns `403 Forbidden`. Both are the same in the Server Action handler.
+
+## Optional: encrypt payloads
+
+`secureCodec(secret)` encrypts every request and response with AES-256-GCM. Tampered payloads are rejected, and payloads older than `maxAgeMs` (default 5 min) are refused, which limits replay.
+
+```ts
+import { secureCodec } from "cloakfetch/client"; // also exported from /next and /server
+const codec = secureCodec(process.env.NEXT_PUBLIC_CLOAK_KEY!);
 
 createCloakRoute({ actions, codec });     // server
 createCloakClient({ codec });             // browser
 ```
 
-> This is a **deterrent, not encryption**. The key is in your JS bundle, so a determined person can decode it. It stops casual copy-paste from DevTools. Real secrets must stay inside actions on the server.
+> Still a **deterrent**. A secret in your JS bundle can be read by anyone who reads the bundle. Real secrets stay inside actions on the server. `obfuscate()` is deprecated: it is not cryptography.
 
 ## Optional: rate limiting
 
 ```ts
-createCloakRoute({ actions, rateLimit: { max: 60, windowMs: 60_000 } });
+createCloakRoute({ actions, rateLimit: { max: 60, windowMs: 60_000, trustProxy: true } });
 ```
 
-Limits each client IP (from `x-forwarded-for`, `x-real-ip` or the socket) and returns `429` with `Retry-After`. Pass `key: ({ headers, ip }) => ...` to limit by user instead. It counts in memory per server instance, so on serverless hosts treat it as a basic guard and use your platform's limiter for strict limits.
+Returns `429` with `Retry-After`. Pass `key: ({ headers, ip }) => ...` to limit by user instead. It counts in memory per server instance, so on serverless hosts treat it as a basic guard and use your platform's limiter for strict limits.
 
 ## Server options
 
 | Option | Default | |
 | --- | --- | --- |
-| `actions` | required | Map of action name to async function |
-| `allowedOrigins` | none | Reject other `Origin` headers with 403 |
+| `actions` | required | Map of name to function or `{ input, authorize, handler }` |
+| `authorize` | none | `(ctx) => boolean` before every action, `false` gives 403 |
+| `allowedOrigins` | same host only | Allowed browser origins, others get 403 |
+| `requireCustomHeader` | `true` | Require `x-cloak: 1` |
 | `maxBodyBytes` | 100 KB | Reject larger bodies with 413 |
 | `exposeErrors` | `false` | Send thrown error messages to the client |
 | `onError` | `console.error` | Log failures |
-| `codec` | none | Encode bodies, see `obfuscate` |
-| `rateLimit` | none | `{ max, windowMs?, key? }` |
+| `codec` | none | Encode bodies, see `secureCodec` |
+| `rateLimit` | none | `{ max, windowMs?, maxKeys?, trustProxy?, key? }` |
 
-Status: early development (v0.0.x).
+Status: early development (v0.x).
 
 ## Examples
 

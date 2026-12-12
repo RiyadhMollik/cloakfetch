@@ -1,5 +1,7 @@
+import { execute } from "../core/exec";
+import { maxBody, overLimit } from "../core/handler";
 import { createLimiter } from "../core/ratelimit";
-import type { ActionArgs, ActionResult, CloakActions, CloakResponse, CloakServerOptions } from "../core/types";
+import type { ActionArgs, CloakActionDef, ActionResult, CloakActions, CloakResponse, CloakServerOptions } from "../core/types";
 
 /* ------------------------------------------------------------------ */
 /* 1. Server Components: call actions directly, data lands in the HTML */
@@ -33,7 +35,10 @@ export function createCloakServer<T extends CloakActions>(actions: T): CloakServ
       if (!Object.prototype.hasOwnProperty.call(actions, action)) {
         throw new Error(`[cloakfetch] Unknown action "${action}"`);
       }
-      return actions[action](args, { headers: ctx?.headers ?? new Headers(), ip: ctx?.ip });
+      const entry = actions[action];
+      const def: CloakActionDef = typeof entry === "function" ? { handler: entry } : entry;
+      const input = def.input ? def.input.parse(args) : args;
+      return def.handler(input, { headers: ctx?.headers ?? new Headers(), ip: ctx?.ip });
     },
   };
 }
@@ -42,10 +47,10 @@ export function createCloakServer<T extends CloakActions>(actions: T): CloakServ
 /* 2. Server Actions: interactive calls with no /api URL               */
 /* ------------------------------------------------------------------ */
 
-/** Options for server-action handlers. `allowedOrigins` and `maxBodyBytes` are handled by Next.js itself. */
+/** Options for server-action handlers. Origin checks are done by Next.js itself. */
 export type CloakActionOptions<T extends CloakActions> = Pick<
   CloakServerOptions<T>,
-  "actions" | "codec" | "rateLimit" | "onError" | "exposeErrors"
+  "actions" | "codec" | "rateLimit" | "onError" | "exposeErrors" | "authorize" | "maxBodyBytes"
 >;
 
 export type CloakActionHandler = (payload: unknown, headers?: Headers) => Promise<CloakResponse | string>;
@@ -69,31 +74,27 @@ export type CloakActionHandler = (payload: unknown, headers?: Headers) => Promis
 export function createCloakActionHandler<T extends CloakActions>(opts: CloakActionOptions<T>): CloakActionHandler {
   const limiter = opts.rateLimit ? createLimiter(opts.rateLimit) : undefined;
   const codec = opts.codec;
-  const out = (r: CloakResponse) => (codec ? codec.encode(JSON.stringify(r)) : r);
-  const fail = (error: string) => out({ ok: false, error });
+  const out = async (r: CloakResponse) => (codec ? await codec.encode(JSON.stringify(r)) : r);
 
   return async (payload, headers = new Headers()) => {
+    const fail = async (error: string) => out({ ok: false, error });
     if (limiter && !limiter({ headers }).ok) return fail("Too many requests");
 
     let req: unknown = payload;
-    if (codec) {
-      if (typeof payload !== "string") return fail("Invalid request");
-      try {
-        req = JSON.parse(codec.decode(payload));
-      } catch {
-        return fail("Invalid request");
+    try {
+      if (codec) {
+        if (typeof payload !== "string" || overLimit(payload, maxBody(opts))) return fail("Invalid request");
+        req = JSON.parse(await codec.decode(payload));
+      } else if (overLimit(JSON.stringify(payload ?? null), maxBody(opts))) {
+        return fail("Request too large");
       }
+    } catch {
+      return fail("Invalid request");
     }
     if (!req || typeof req !== "object" || typeof (req as any).action !== "string") return fail("Missing action");
     const { action, args } = req as { action: string; args?: unknown };
-    if (!Object.prototype.hasOwnProperty.call(opts.actions, action)) return fail("Unknown action");
 
-    try {
-      const data = await opts.actions[action](args, { headers });
-      return out({ ok: true, data: data === undefined ? null : data });
-    } catch (err) {
-      (opts.onError ?? ((e, a) => console.error(`[cloakfetch] action "${a}" failed:`, e)))(err, action);
-      return fail(opts.exposeErrors && err instanceof Error ? err.message : "Request failed");
-    }
+    const r = await execute(opts, action, args, { headers });
+    return out(r.ok ? { ok: true, data: r.data } : { ok: false, error: r.error });
   };
 }

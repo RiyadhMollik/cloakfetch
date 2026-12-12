@@ -2,13 +2,15 @@ import { createRunner, maxBody } from "../core/handler";
 import type { CloakActions, CloakServerOptions } from "../core/types";
 
 export { defineActions } from "../core/types";
-export { obfuscate } from "../core/codec";
+export { obfuscate, secureCodec } from "../core/codec";
 export type { CloakCodec } from "../core/codec";
 export type { RateLimitOptions } from "../core/ratelimit";
 export type { CloakAction, CloakActions, CloakContext, CloakServerOptions } from "../core/types";
 
 /** Minimal Node request/response shapes, so Express types are not required. */
-interface NodeReq extends AsyncIterable<any> {
+interface NodeReq {
+  on(event: string, cb: (...a: any[]) => void): unknown;
+  resume?(): unknown;
   method?: string;
   headers: Record<string, string | string[] | undefined>;
   body?: unknown;
@@ -29,21 +31,34 @@ function toHeaders(h: NodeReq["headers"]): Headers {
   return out;
 }
 
-async function readBody(req: NodeReq, limit: number): Promise<string> {
+/** Resolves to the body text, or null when it is larger than `limit` (without destroying the socket). */
+function readBody(req: NodeReq, limit: number): Promise<string | null> {
   // Body already parsed by express.json() or similar.
   if (req.body !== undefined && req.body !== null && typeof req.body === "object") {
-    return JSON.stringify(req.body);
+    return Promise.resolve(JSON.stringify(req.body));
   }
-  if (typeof req.body === "string") return req.body;
-  let size = 0;
-  const chunks: Buffer[] = [];
-  for await (const chunk of req) {
-    const buf = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
-    size += buf.length;
-    if (size > limit) return "x".repeat(limit + 1); // let core reject with 413
-    chunks.push(buf);
-  }
-  return Buffer.concat(chunks).toString("utf8");
+  if (typeof req.body === "string") return Promise.resolve(req.body);
+  const declared = Number(req.headers["content-length"]);
+  if (Number.isFinite(declared) && declared > limit) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    let size = 0;
+    let over = false;
+    const chunks: Buffer[] = [];
+    req.on("data", (chunk: Buffer | string) => {
+      if (over) return;
+      const buf = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
+      size += buf.length;
+      if (size > limit) {
+        over = true;
+        chunks.length = 0;
+        resolve(null);
+        return;
+      }
+      chunks.push(buf);
+    });
+    req.on("end", () => !over && resolve(Buffer.concat(chunks).toString("utf8")));
+    req.on("error", () => !over && resolve(null));
+  });
 }
 
 /**
@@ -62,6 +77,11 @@ export function cloakMiddleware<T extends CloakActions>(opts: CloakServerOptions
     res.statusCode = r.status;
     res.setHeader("content-type", r.contentType);
     res.setHeader("cache-control", "no-store");
+    if (raw === null) {
+      // Oversized: answer now, close the connection, and discard whatever is still arriving.
+      res.setHeader("connection", "close");
+      req.resume?.();
+    }
     for (const [k, v] of Object.entries(r.headers ?? {})) res.setHeader(k, v);
     res.end(r.body);
   };

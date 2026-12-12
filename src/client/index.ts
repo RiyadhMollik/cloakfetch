@@ -1,7 +1,8 @@
 import type { CloakCodec } from "../core/codec";
+import { CLOAK_HEADER } from "../core/types";
 import type { ActionArgs, ActionResult, CloakActions, CloakResponse } from "../core/types";
 
-export { obfuscate } from "../core/codec";
+export { obfuscate, secureCodec } from "../core/codec";
 export type { CloakCodec } from "../core/codec";
 export type { ActionArgs, ActionResult, CloakActions, CloakRequest, CloakResponse } from "../core/types";
 
@@ -47,15 +48,15 @@ export function createCloakClient<T extends CloakActions = CloakActions>(
     const plain = JSON.stringify({ action, args });
     const res = await f(endpoint, {
       method: "POST",
-      headers: { "content-type": opts.codec ? "text/plain" : "application/json", ...extra },
-      body: opts.codec ? opts.codec.encode(plain) : plain,
+      headers: { "content-type": opts.codec ? "text/plain" : "application/json", ...extra, [CLOAK_HEADER]: "1" },
+      body: opts.codec ? await opts.codec.encode(plain) : plain,
       credentials: "same-origin",
       signal: init?.signal,
     });
     let json: CloakResponse;
     try {
       const text = await res.text();
-      json = JSON.parse(opts.codec ? opts.codec.decode(text) : text);
+      json = JSON.parse(opts.codec ? await opts.codec.decode(text) : text);
     } catch {
       throw new CloakError(`Bad response (${res.status})`, res.status);
     }
@@ -84,10 +85,10 @@ export function createCloakActionClient<T extends CloakActions = CloakActions>(
 ): CloakClient<T> {
   return (async (action: string, args?: unknown) => {
     const req = { action, args };
-    const raw = await serverAction(opts.codec ? opts.codec.encode(JSON.stringify(req)) : req);
+    const raw = await serverAction(opts.codec ? await opts.codec.encode(JSON.stringify(req)) : req);
     let res: CloakResponse;
     try {
-      res = (opts.codec ? JSON.parse(opts.codec.decode(String(raw))) : raw) as CloakResponse;
+      res = (opts.codec ? JSON.parse(await opts.codec.decode(String(raw))) : raw) as CloakResponse;
     } catch {
       throw new CloakError("Bad response", 0);
     }
