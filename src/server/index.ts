@@ -14,6 +14,9 @@ interface NodeReq {
   method?: string;
   headers: Record<string, string | string[] | undefined>;
   body?: unknown;
+  /** Set by body-parser (Express 4) once it has read the stream. */
+  _body?: boolean;
+  readableEnded?: boolean;
   socket?: { remoteAddress?: string };
 }
 interface NodeRes {
@@ -31,10 +34,24 @@ function toHeaders(h: NodeReq["headers"]): Headers {
   return out;
 }
 
+/**
+ * Express 4's body-parser sets `req.body = {}` even when it skips a request whose content type
+ * it does not handle (for example the `text/plain` body a codec sends). The stream is then
+ * still unread, so the real body must be read from it instead of using that `{}`.
+ */
+function unreadPlaceholder(req: NodeReq): boolean {
+  return (
+    !req._body &&
+    req.readableEnded === false &&
+    Object.getPrototypeOf(req.body) === Object.prototype &&
+    Object.keys(req.body as object).length === 0
+  );
+}
+
 /** Resolves to the body text, or null when it is larger than `limit` (without destroying the socket). */
 function readBody(req: NodeReq, limit: number): Promise<string | null> {
   // Body already parsed by express.json() or similar.
-  if (req.body !== undefined && req.body !== null && typeof req.body === "object") {
+  if (req.body !== undefined && req.body !== null && typeof req.body === "object" && !unreadPlaceholder(req)) {
     return Promise.resolve(JSON.stringify(req.body));
   }
   if (typeof req.body === "string") return Promise.resolve(req.body);
