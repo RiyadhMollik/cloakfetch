@@ -53,8 +53,7 @@ function randomNonce(): Uint8Array {
  *
  * IMPORTANT: this is a deterrent, not security. The key ships to the browser, so anyone
  * determined can decode it. Never rely on it to protect secrets; keep those in actions.
- */
-/**
+ *
  * @deprecated Not cryptography (FNV + xorshift, no integrity, replayable). Use `secureCodec`.
  */
 export function obfuscate(key: string): CloakCodec {

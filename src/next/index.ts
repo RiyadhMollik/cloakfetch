@@ -7,14 +7,6 @@ export type { CloakCodec } from "../core/codec";
 export type { RateLimitOptions } from "../core/ratelimit";
 export type { CloakAction, CloakActions, CloakContext, CloakServerOptions } from "../core/types";
 
-/**
- * Create a Next.js App Router route handler.
- *
- * ```ts
- * // app/api/cloak/route.ts
- * export const { POST } = createCloakRoute({ actions });
- * ```
- */
 /** Read the request body up to `limit` bytes. Returns null when larger, without buffering the rest. */
 async function readCapped(req: Request, limit: number): Promise<string | null> {
   const declared = Number(req.headers.get("content-length"));
@@ -42,6 +34,14 @@ async function readCapped(req: Request, limit: number): Promise<string | null> {
   return new TextDecoder().decode(all);
 }
 
+/**
+ * Create a Next.js App Router route handler.
+ *
+ * ```ts
+ * // app/api/cloak/route.ts
+ * export const { POST } = createCloakRoute({ actions });
+ * ```
+ */
 export function createCloakRoute<T extends CloakActions>(opts: CloakServerOptions<T>) {
   const run = createRunner(opts);
   async function POST(req: Request): Promise<Response> {
