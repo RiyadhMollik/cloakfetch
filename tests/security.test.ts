@@ -138,7 +138,10 @@ describe("secureCodec (AES-GCM)", () => {
   it("rejects tampering, wrong key and stale payloads", async () => {
     const c = secureCodec("k");
     const e = await c.encode("hello");
-    const flipped = e.slice(0, -2) + (e.endsWith("A") ? "B" : "A") + e.slice(-1);
+    // Flip the second-to-last character itself; it always carries ciphertext/tag bits.
+    const ch = e[e.length - 2];
+    const flipped = e.slice(0, -2) + (ch === "A" ? "B" : "A") + e.slice(-1);
+    expect(flipped).not.toBe(e);
     await expect(c.decode(flipped)).rejects.toThrow();
     await expect(secureCodec("other").decode(e)).rejects.toThrow();
     const old = secureCodec("k", { maxAgeMs: -1 });
