@@ -31,7 +31,11 @@ export function useSecureQuery<R = unknown>(
   clientRef.current = client;
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled) {
+      // A request cancelled by turning `enabled` off never reaches its finally, so clear loading here.
+      setLoading(false);
+      return;
+    }
     const ctrl = new AbortController();
     setLoading(true);
     setError(undefined);
