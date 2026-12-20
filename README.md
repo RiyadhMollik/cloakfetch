@@ -21,7 +21,8 @@ import { defineActions } from "cloakfetch/next"; // or "cloakfetch/server"
 
 export const actions = defineActions({
   "weather.today": async ({ city }: { city: string }) => {
-    const r = await fetch(`https://api.weather.example/v1?q=${city}&key=${process.env.WEATHER_KEY}`);
+    const q = new URLSearchParams({ q: city, key: process.env.WEATHER_KEY! }); // encodes user input
+    const r = await fetch(`https://api.weather.example/v1?${q}`);
     const json = await r.json();
     return { temp: json.main.temp }; // return only what the UI needs
   },
@@ -67,6 +68,42 @@ const { data, loading, error } = useSecureQuery("weather.today", { city: "Dhaka"
 ```
 
 The Network tab shows one `POST /api/cloak` with `{"action":"weather.today","args":{"city":"Dhaka"}}`. No third-party URL, no key.
+
+### Client options
+
+`createCloakClient(options)` takes:
+
+| Option | Default | |
+| --- | --- | --- |
+| `endpoint` | `"/api/cloak"` | URL of your proxy route |
+| `headers` | none | Extra headers, an object or a function called on every request (for example an auth token) |
+| `fetch` | global `fetch` | Custom fetch implementation (tests, SSR) |
+| `codec` | none | Must match the server's codec, see `secureCodec` |
+
+A failed call throws `CloakError` with the server's message and the HTTP `status`:
+
+```ts
+import { CloakError } from "cloakfetch/client";
+
+try {
+  await secureFetch("weather.today", { city: "Dhaka" });
+} catch (e) {
+  if (e instanceof CloakError && e.status === 429) showRetryLater();
+}
+```
+
+Pass `{ signal }` as the third argument to cancel a call: `secureFetch("weather.today", args, { signal })`.
+
+### `useSecureQuery`
+
+```tsx
+const { data, loading, error, refetch } = useSecureQuery<Weather>("weather.today", { city }, {
+  enabled: city.length > 0,   // skip the request while false
+  client: secureFetch,        // your typed client or one with a codec; default is the plain /api/cloak client
+});
+```
+
+It refetches when the action name or the args change (compared by JSON), cancels the old request, and `refetch()` runs it again.
 
 ## Next.js: no API request in the Network tab at all
 
